@@ -69,6 +69,21 @@
     .vital-field { min-width:0; overflow:hidden; position:relative; }
     .vital-field:has(.vital-quick-select[open]) { overflow:visible; z-index:40; }
     .vital-field input { min-width:0; max-width:100%; }
+    /* Vuốt lên để ẩn header; vuốt xuống từ mép trên để hiện lại. */
+    #app-workspace > header { transition: transform .22s ease; will-change:transform; }
+    #app-workspace > header.header-swipe-hidden { transform:translateY(-105%); pointer-events:none; }
+    #header-swipe-reveal {
+      position:fixed; top:0; left:50%; transform:translateX(-50%);
+      z-index:89; display:none; align-items:center; justify-content:center;
+      width:64px; height:22px; border:1px solid #64748b; border-top:0;
+      border-radius:0 0 12px 12px; background:#1e293b; color:#e2e8f0;
+      box-shadow:0 3px 10px #0004; font-size:16px; line-height:1;
+      touch-action:pan-y; cursor:pointer;
+    }
+    #header-swipe-reveal.visible { display:flex; }
+    body.light-mode #header-swipe-reveal { background:#fff; color:#334155; border-color:#cbd5e1; }
+    @media (prefers-reduced-motion:reduce) { #app-workspace > header { transition:none; } }
+
     /* Header luôn phủ lên nội dung cuộn và có nền đặc để che các phần tử phía dưới. */
     #app-workspace > header {
       position:sticky; top:0; z-index:80 !important;
@@ -3972,6 +3987,49 @@
       const wStr = state.patient.weight ? `${state.patient.weight}kg` : '--kg';
       el.textContent = `${nameStr} • ${wStr}`;
     }
+
+    // Vuốt lên để ẩn thanh header, vuốt xuống từ mép trên để hiện lại.
+    (function installHeaderSwipeHide() {
+      const header = document.querySelector('#app-workspace > header');
+      if (!header || header.dataset.swipeHideInstalled) return;
+      header.dataset.swipeHideInstalled = '1';
+      const reveal = document.createElement('button');
+      reveal.type = 'button'; reveal.id = 'header-swipe-reveal';
+      reveal.className = 'no-print'; reveal.textContent = '⌄';
+      reveal.setAttribute('aria-label', 'Hiện thanh tiêu đề');
+      reveal.title = 'Chạm hoặc vuốt xuống để hiện thanh tiêu đề';
+      document.body.appendChild(reveal);
+      const show = () => { header.classList.remove('header-swipe-hidden'); reveal.classList.remove('visible'); };
+      const hide = () => {
+        if (document.body.classList.contains('admin-details-open')) return;
+        if (document.querySelector('.fixed:not(.hidden)[role="dialog"], .modal:not(.hidden)')) return;
+        header.classList.add('header-swipe-hidden'); reveal.classList.add('visible');
+      };
+      reveal.addEventListener('click', show);
+      let startX=0, startY=0, tracking=false;
+      document.addEventListener('touchstart', e => {
+        if (!e.touches || e.touches.length !== 1) return;
+        startX=e.touches[0].clientX; startY=e.touches[0].clientY;
+        tracking = startY < 48 || header.contains(e.target);
+      }, {passive:true});
+      document.addEventListener('touchend', e => {
+        if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+        const dx=e.changedTouches[0].clientX-startX;
+        const dy=e.changedTouches[0].clientY-startY;
+        tracking=false;
+        if (Math.abs(dy) < 45 || Math.abs(dy) < Math.abs(dx)*1.25) return;
+        if (dy < 0 && header.contains(e.target)) hide();
+        else if (dy > 0 && startY < 48) show();
+      }, {passive:true});
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && header.classList.contains('header-swipe-hidden')) show();
+      });
+      // Khi mở khu vực hành chính, tự hiện header để các trường không bị khuất.
+      const observer = new MutationObserver(() => {
+        if (document.body.classList.contains('admin-details-open')) show();
+      });
+      observer.observe(document.body, {attributes:true, attributeFilter:['class']});
+    })();
 
     function toggleHeaderDetails() {
       const body = document.getElementById('header-collapsible-body');
