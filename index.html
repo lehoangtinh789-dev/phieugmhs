@@ -69,21 +69,6 @@
     .vital-field { min-width:0; overflow:hidden; position:relative; }
     .vital-field:has(.vital-quick-select[open]) { overflow:visible; z-index:40; }
     .vital-field input { min-width:0; max-width:100%; }
-    /* Vuốt lên để ẩn header; vuốt xuống từ mép trên để hiện lại. */
-    #app-workspace > header { transition: transform .22s ease; will-change:transform; }
-    #app-workspace > header.header-swipe-hidden { transform:translateY(-105%); pointer-events:none; }
-    #header-swipe-reveal {
-      position:fixed; top:0; left:50%; transform:translateX(-50%);
-      z-index:89; display:none; align-items:center; justify-content:center;
-      width:64px; height:22px; border:1px solid #64748b; border-top:0;
-      border-radius:0 0 12px 12px; background:#1e293b; color:#e2e8f0;
-      box-shadow:0 3px 10px #0004; font-size:16px; line-height:1;
-      touch-action:pan-y; cursor:pointer;
-    }
-    #header-swipe-reveal.visible { display:flex; }
-    body.light-mode #header-swipe-reveal { background:#fff; color:#334155; border-color:#cbd5e1; }
-    @media (prefers-reduced-motion:reduce) { #app-workspace > header { transition:none; } }
-
     /* Header luôn phủ lên nội dung cuộn và có nền đặc để che các phần tử phía dưới. */
     #app-workspace > header {
       position:sticky; top:0; z-index:80 !important;
@@ -491,6 +476,19 @@
     body.print-preview-active #app-workspace > header {
       display: none !important;
     }
+
+    /* Ẩn/hiện toàn bộ header bằng chạm giữ, độc lập trạng thái khóa hồ sơ. */
+    body.app-header-hidden #app-workspace > header { display:none !important; }
+    #header-reveal-handle {
+      position:fixed; left:8px; top:8px; z-index:120;
+      display:none; align-items:center; justify-content:center;
+      width:38px; height:38px; border-radius:11px;
+      color:#e2e8f0; background:rgba(15,23,42,.92);
+      border:1px solid rgba(148,163,184,.65); box-shadow:0 3px 12px rgba(0,0,0,.28);
+      touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+    }
+    body.light-mode #header-reveal-handle { color:#0f172a; background:rgba(255,255,255,.96); border-color:#94a3b8; }
+    body.app-header-hidden #header-reveal-handle { display:inline-flex; }
 
     #clinical-drawer { transform:translateX(var(--drawer-hidden-x, -102%)); transition:transform .25s ease; touch-action:pan-y; }
     #clinical-drawer.open { transform:translateX(0); }
@@ -3995,64 +3993,44 @@
       el.textContent = `${nameStr} • ${wStr}`;
     }
 
-    // Chạm giữ vùng trống để ẩn/hiện header; không dùng thao tác vuốt dọc.
-    (function installHeaderSwipeHide() {
+    // Ẩn/hiện toàn bộ header bằng chạm giữ và nút mũi tên nổi.
+    // Không phụ thuộc state.isLocked; không bắt thao tác trên nút/ô nhập liệu.
+    (function installHeaderHoldToHide() {
       const header = document.querySelector('#app-workspace > header');
-      if (!header || header.dataset.swipeHideInstalled) return;
-      header.dataset.swipeHideInstalled = '1';
-      const reveal = document.createElement('button');
-      reveal.type = 'button'; reveal.id = 'header-swipe-reveal';
-      reveal.className = 'no-print'; reveal.textContent = '⌄';
-      reveal.setAttribute('aria-label', 'Hiện thanh tiêu đề');
-      reveal.title = 'Chạm để hiện thanh tiêu đề';
-      document.body.appendChild(reveal);
-      const show = () => { header.classList.remove('header-swipe-hidden'); reveal.classList.remove('visible'); };
-      const hide = () => {
-        if (document.body.classList.contains('admin-details-open')) return;
-        if (document.querySelector('.fixed:not(.hidden)[role="dialog"], .modal:not(.hidden)')) return;
-        header.classList.add('header-swipe-hidden'); reveal.classList.add('visible');
-      };
-      reveal.addEventListener('click', show);
-      document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && header.classList.contains('header-swipe-hidden')) show();
-      });
-      // Chỉ chạm giữ vùng trống của header để ẩn/hiện độc lập với khóa chỉnh sửa.
-      // Không bắt sự kiện trên nút, liên kết hoặc trường nhập để không cản thao tác thông thường.
+      if (!header) return;
       let holdTimer = null;
-      let holdStartX = 0, holdStartY = 0, holdTriggered = false;
-      const clearHeaderHold = () => {
-        if (holdTimer) clearTimeout(holdTimer);
-        holdTimer = null;
-      };
+      let startX = 0, startY = 0, didHide = false;
+      const reveal = document.createElement('button');
+      reveal.type = 'button';
+      reveal.id = 'header-reveal-handle';
+      reveal.setAttribute('aria-label', 'Hiện lại header');
+      reveal.title = 'Chạm để hiện lại header';
+      reveal.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/><path d="M12 8v12"/></svg>';
+      document.body.appendChild(reveal);
+      const clearHold = () => { if (holdTimer) clearTimeout(holdTimer); holdTimer = null; };
       header.addEventListener('pointerdown', event => {
-        if (event.pointerType === 'mouse' || event.button !== 0) return;
-        if (event.target.closest('button, a, input, textarea, select, label, summary, [contenteditable="true"]')) return;
-        holdStartX = event.clientX;
-        holdStartY = event.clientY;
-        holdTriggered = false;
-        clearHeaderHold();
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        if (event.target.closest('button, a, input, select, textarea, label, [contenteditable="true"]')) return;
+        startX = event.clientX; startY = event.clientY; didHide = false;
+        clearHold();
         holdTimer = setTimeout(() => {
-          holdTriggered = true;
-          if (header.classList.contains('header-swipe-hidden')) show();
-          else hide();
-          if (navigator.vibrate) navigator.vibrate(25);
-        }, 600);
+          document.body.classList.add('app-header-hidden');
+          didHide = true;
+        }, 650);
       }, {passive:true});
       header.addEventListener('pointermove', event => {
-        if (!holdTimer) return;
-        if (Math.hypot(event.clientX - holdStartX, event.clientY - holdStartY) > 12) clearHeaderHold();
+        if (Math.abs(event.clientX-startX) > 12 || Math.abs(event.clientY-startY) > 12) clearHold();
       }, {passive:true});
-      ['pointerup', 'pointercancel', 'pointerleave'].forEach(type =>
-        header.addEventListener(type, clearHeaderHold, {passive:true}));
+      ['pointerup','pointercancel','pointerleave'].forEach(type => header.addEventListener(type, clearHold, {passive:true}));
       header.addEventListener('contextmenu', event => {
         if (event.pointerType !== 'mouse') event.preventDefault();
       });
-
-      // Khi mở khu vực hành chính, tự hiện header để các trường không bị khuất.
-      const observer = new MutationObserver(() => {
-        if (document.body.classList.contains('admin-details-open')) show();
+      reveal.addEventListener('click', () => document.body.classList.remove('app-header-hidden'));
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && document.body.classList.contains('app-header-hidden')) {
+          document.body.classList.remove('app-header-hidden');
+        }
       });
-      observer.observe(document.body, {attributes:true, attributeFilter:['class']});
     })();
 
     function toggleHeaderDetails() {
