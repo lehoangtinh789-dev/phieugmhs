@@ -3995,7 +3995,7 @@
       el.textContent = `${nameStr} • ${wStr}`;
     }
 
-    // Vuốt lên để ẩn thanh header, vuốt xuống từ mép trên để hiện lại.
+    // Chạm giữ vùng trống để ẩn/hiện header; không dùng thao tác vuốt dọc.
     (function installHeaderSwipeHide() {
       const header = document.querySelector('#app-workspace > header');
       if (!header || header.dataset.swipeHideInstalled) return;
@@ -4004,7 +4004,7 @@
       reveal.type = 'button'; reveal.id = 'header-swipe-reveal';
       reveal.className = 'no-print'; reveal.textContent = '⌄';
       reveal.setAttribute('aria-label', 'Hiện thanh tiêu đề');
-      reveal.title = 'Chạm hoặc vuốt xuống để hiện thanh tiêu đề';
+      reveal.title = 'Chạm để hiện thanh tiêu đề';
       document.body.appendChild(reveal);
       const show = () => { header.classList.remove('header-swipe-hidden'); reveal.classList.remove('visible'); };
       const hide = () => {
@@ -4013,25 +4013,10 @@
         header.classList.add('header-swipe-hidden'); reveal.classList.add('visible');
       };
       reveal.addEventListener('click', show);
-      let startX=0, startY=0, tracking=false;
-      document.addEventListener('touchstart', e => {
-        if (!e.touches || e.touches.length !== 1) return;
-        startX=e.touches[0].clientX; startY=e.touches[0].clientY;
-        tracking = startY < 48 || header.contains(e.target);
-      }, {passive:true});
-      document.addEventListener('touchend', e => {
-        if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
-        const dx=e.changedTouches[0].clientX-startX;
-        const dy=e.changedTouches[0].clientY-startY;
-        tracking=false;
-        if (Math.abs(dy) < 45 || Math.abs(dy) < Math.abs(dx)*1.25) return;
-        if (dy < 0 && header.contains(e.target)) hide();
-        else if (dy > 0 && startY < 48) show();
-      }, {passive:true});
       document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && header.classList.contains('header-swipe-hidden')) show();
       });
-      // Chạm giữ vùng trống của header để ẩn/hiện độc lập với khóa chỉnh sửa.
+      // Chỉ chạm giữ vùng trống của header để ẩn/hiện độc lập với khóa chỉnh sửa.
       // Không bắt sự kiện trên nút, liên kết hoặc trường nhập để không cản thao tác thông thường.
       let holdTimer = null;
       let holdStartX = 0, holdStartY = 0, holdTriggered = false;
